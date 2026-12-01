@@ -1,6 +1,8 @@
 name: Windows Portable Desktop
 
 on:
+  push:
+    branches: ["master"]
   workflow_dispatch:
 
 permissions:
