@@ -1,0 +1,84 @@
+name: Windows Portable Desktop
+
+on:
+  push:
+    branches: ["master"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build Windows x64 portable app
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10.10.0
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install WebAssembly build tools
+        shell: pwsh
+        run: |
+          choco install binaryen --no-progress -y
+          cargo install wasm-pack --locked
+
+      - name: Install Just
+        uses: taiki-e/install-action@just
+
+      - name: Build Harper desktop dependencies
+        run: just build-harper-editor
+
+      - name: Build desktop executable without an installer
+        working-directory: harper-desktop
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm tauri build --no-bundle
+
+      - name: Package portable application
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $exe = "harper-desktop/src-tauri/target/release/harper-desktop.exe"
+          if (!(Test-Path $exe)) {
+            throw "Expected desktop executable was not produced: $exe"
+          }
+
+          $stage = "Harper-Desktop-Windows-x64"
+          New-Item -ItemType Directory -Force -Path $stage | Out-Null
+          Copy-Item $exe "$stage/Harper.exe"
+          @"
+          Harper Desktop — Windows portable build
+
+          Run Harper.exe to start the application. No installer is required.
+
+          Requirement:
+          - Microsoft Edge WebView2 Runtime. It is included with current Windows 10
+            and Windows 11 installations in most cases. If the app reports that
+            WebView2 is missing, install the Evergreen WebView2 Runtime from Microsoft.
+
+          Your Harper settings and data are stored in your Windows user profile;
+          this package does not run in a fully self-contained mode.
+          "@ | Set-Content "$stage/README.txt" -Encoding UTF8
+
+          Compress-Archive -Path "$stage/*" -DestinationPath "Harper-Desktop-Windows-x64-Portable.zip" -Force
+
+      - name: Upload portable archive
+        uses: actions/upload-artifact@v4
+        with:
+          name: Harper-Desktop-Windows-x64-Portable
+          path: Harper-Desktop-Windows-x64-Portable.zip
+          if-no-files-found: error
